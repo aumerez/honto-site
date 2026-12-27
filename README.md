@@ -70,6 +70,15 @@ The page fills them in automatically (`a1`, `a2`). To store the exact meeting ti
 - Questionnaire questions, options, translations and scoring: `lib/questionnaire.ts`.
 - Colors and type: CSS variables at the top of `app/globals.css`.
 
+## Search and AI discoverability
+
+- `lib/site.ts` holds the canonical origin (`https://honto.ai`) and three switches that wait for an owner decision: how the Spanish and Portuguese booking pages are indexed, whether the customer story is shown, and whether the IT questionnaire link is shown.
+- `app/robots.ts` and `app/sitemap.ts` generate `/robots.txt` and `/sitemap.xml`. Add a new public page to the sitemap and give it a canonical in its `metadata`.
+- `lib/structuredData.ts` describes Honto, the website and each page to search engines (JSON-LD).
+- `next.config.mjs` redirects `honto-site.vercel.app` to `honto.ai`.
+- Icons in `public/` are rasterized from `favicon.svg`.
+- Check a build: `npm run build && npm start`, then `npm run check:discoverability`.
+
 ## Still to do
 
 - Replace the customer-story placeholders on the homepage (`[X]%`, `[Company]`) with a verified result.

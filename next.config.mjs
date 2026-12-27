@@ -7,6 +7,8 @@ const nextConfig = {
   async redirects() {
     const loc = ':locale(en|es|pt)';
     return [
+      // The Vercel production alias serves the same site; send it to the canonical origin so only honto.ai is indexed.
+      { source: '/:path*', has: [{ type: 'host', value: 'honto-site\\.vercel\\.app' }], destination: 'https://honto.ai/:path*', permanent: true },
       { source: `/${loc}`, destination: '/', permanent: true },
       { source: `/${loc}/opportunity-map`, destination: '/book?lang=:locale', permanent: true },
       { source: '/opportunity-map', destination: '/book', permanent: true },

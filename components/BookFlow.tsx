@@ -22,6 +22,7 @@ import {
   type OptKey,
   type TKey,
 } from '@/lib/questionnaire';
+import { SHOW_IT_QUESTIONNAIRE_LINK } from '@/lib/site';
 
 // Steps: 0 intro · 1 business · 2 stuck · 3 cost · 4 tools · 5 team & goals · 6 results · 7 contact · 8 calendar · 9 done
 type Step = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
@@ -200,7 +201,7 @@ export function BookFlow({ initialLang }: { initialLang: Lang }) {
   const nextLabel = step === 5 ? t('seeMap') : step === 6 ? t('toBook') : step === 7 ? t('chooseTime') : t('cont');
 
   return (
-    <div style={{ background: 'var(--soft)', minHeight: '100vh' }}>
+    <div lang={lang} style={{ background: 'var(--soft)', minHeight: '100vh' }}>
       <header style={{ background: '#fff', borderBottom: '1px solid var(--line)' }}>
         <div className="container row" style={{ maxWidth: 1240, padding: '16px 24px', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
           <Wordmark />
@@ -304,9 +305,11 @@ export function BookFlow({ initialLang }: { initialLang: Lang }) {
               <H2>{t('s4')}</H2>
               {chips('systems', { multi: true, legend: t('qSystems') })}
               {chips('connected', { legend: t('qConnected') })}
-              <a href="mailto:?subject=Honto%20IT%20questionnaire&body=https%3A%2F%2Fhonto.ai%2Fit-questionnaire" style={{ fontSize: 15, fontWeight: 600, color: 'var(--mustard-text)' }}>
-                {t('itLink')}
-              </a>
+              {SHOW_IT_QUESTIONNAIRE_LINK && (
+                <a href="mailto:?subject=Honto%20IT%20questionnaire&body=https%3A%2F%2Fhonto.ai%2Fit-questionnaire" style={{ fontSize: 15, fontWeight: 600, color: 'var(--mustard-text)' }}>
+                  {t('itLink')}
+                </a>
+              )}
             </div>
           )}
 

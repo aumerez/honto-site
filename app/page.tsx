@@ -1,8 +1,13 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Logo } from '@/components/Brand';
 import { HomeTop } from '@/components/HomeTop';
-import { SHOW_SIGN_IN } from '@/lib/site';
+import { JsonLd } from '@/components/JsonLd';
+import { SHOW_CUSTOMER_STORY, SHOW_SIGN_IN, SITE_DESCRIPTION, SITE_TITLE } from '@/lib/site';
+import { pageJsonLd } from '@/lib/structuredData';
 import { UseCases } from '@/components/UseCases';
+
+export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 const OUTCOMES = [
   ['Faster answers', 'Respond to clients in hours, not days.'],
@@ -67,6 +72,7 @@ const PILLARS = [
 export default function Home() {
   return (
     <>
+      <JsonLd data={pageJsonLd({ path: '/', name: SITE_TITLE, description: SITE_DESCRIPTION })} />
       <HomeTop />
       <main>
         {/* PRODUCT */}
@@ -264,27 +270,29 @@ export default function Home() {
         </section>
 
         {/* PROOF — replace placeholders with a verified customer story */}
-        <section>
-          <div className="container" style={{ padding: '112px 24px 56px' }}>
-            <div className="row" style={{ background: 'var(--soft)', borderRadius: 24, padding: 'clamp(28px, 5vw, 56px)', gap: 40, alignItems: 'center' }}>
-              <div className="stack" style={{ flex: '1 1 480px', minWidth: 0, gap: 20 }}>
-                <span className="eyebrow">Customer story</span>
-                <p style={{ margin: 0, fontSize: 'clamp(24px, 3vw, 32px)', lineHeight: 1.25, fontWeight: 600, letterSpacing: '-0.02em' }}>
-                  “[Short quote from a client about the result they got.]”
-                </p>
-                <div style={{ fontSize: 15, color: 'var(--muted-2)' }}>[Name], [Role] · [Company]</div>
-              </div>
-              <div className="stack" style={{ flex: '0 1 280px', gap: 8, borderLeft: '4px solid var(--green)', paddingLeft: 24 }}>
-                <div style={{ fontSize: 56, fontWeight: 800, letterSpacing: '-0.03em' }}>[X]%</div>
-                <div style={{ fontSize: 16, color: 'var(--muted)' }}>[Verified result, e.g. faster daily close]</div>
+        {SHOW_CUSTOMER_STORY && (
+          <section>
+            <div className="container" style={{ padding: '112px 24px 56px' }}>
+              <div className="row" style={{ background: 'var(--soft)', borderRadius: 24, padding: 'clamp(28px, 5vw, 56px)', gap: 40, alignItems: 'center' }}>
+                <div className="stack" style={{ flex: '1 1 480px', minWidth: 0, gap: 20 }}>
+                  <span className="eyebrow">Customer story</span>
+                  <p style={{ margin: 0, fontSize: 'clamp(24px, 3vw, 32px)', lineHeight: 1.25, fontWeight: 600, letterSpacing: '-0.02em' }}>
+                    “[Short quote from a client about the result they got.]”
+                  </p>
+                  <div style={{ fontSize: 15, color: 'var(--muted-2)' }}>[Name], [Role] · [Company]</div>
+                </div>
+                <div className="stack" style={{ flex: '0 1 280px', gap: 8, borderLeft: '4px solid var(--green)', paddingLeft: 24 }}>
+                  <div style={{ fontSize: 56, fontWeight: 800, letterSpacing: '-0.03em' }}>[X]%</div>
+                  <div style={{ fontSize: 16, color: 'var(--muted)' }}>[Verified result, e.g. faster daily close]</div>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* WHAT YOU GET */}
         <section id="what-you-get">
-          <div className="container stack" style={{ padding: '56px 24px 120px', gap: 40 }}>
+          <div className="container stack" style={{ padding: SHOW_CUSTOMER_STORY ? '56px 24px 120px' : '112px 24px 120px', gap: 40 }}>
             <h2 style={{ margin: 0, fontSize: 40, fontWeight: 800, letterSpacing: '-0.03em' }}>What you get.</h2>
             <div className="grid-auto" style={{ gap: 0, borderTop: '1px solid var(--ink)', ['--min' as string]: '260px' }}>
               {[

@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Logo } from '@/components/Brand';
+import { JsonLd } from '@/components/JsonLd';
 import { SiteNav } from '@/components/SiteNav';
+import { pageJsonLd } from '@/lib/structuredData';
 
-export const metadata: Metadata = {
-  title: 'Technical overview — Honto',
-  description: 'Systems, documents, teams and AI models in one governed workspace. Three layers: Honto Ops, WholoGraph and WholoBase.',
-};
+const TITLE = 'Technical overview — Honto';
+const DESCRIPTION = 'Systems, documents, teams and AI models in one governed workspace. Three layers: Honto Ops, WholoGraph and WholoBase.';
+
+export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: '/technical' } };
 
 const BENEFITS: { title: string; text: string; tags: string[] }[] = [
   { title: 'Production in 2 weeks', text: 'One process. Connected data. Permissions set. Validated with your team.', tags: ['scope', 'connect', 'approve', 'validate'] },
@@ -38,6 +40,7 @@ const h2: React.CSSProperties = { margin: 0, fontSize: 'clamp(36px, 4.6vw, 52px)
 export default function TechnicalPage() {
   return (
     <>
+      <JsonLd data={pageJsonLd({ path: '/technical', name: TITLE, description: DESCRIPTION })} />
       <header className="site-header">
         <SiteNav active="technical" cta="Book a technical demo" />
       </header>
