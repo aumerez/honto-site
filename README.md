@@ -70,9 +70,19 @@ The page fills them in automatically (`a1`, `a2`). To store the exact meeting ti
 - Questionnaire questions, options, translations and scoring: `lib/questionnaire.ts`.
 - Colors and type: CSS variables at the top of `app/globals.css`.
 
+## Search and AI discoverability
+
+- `lib/site.ts` holds the canonical origin (`https://honto.ai`) and two switches, both off: the customer story (until a verified story replaces the placeholders) and the IT questionnaire link (until that page exists).
+- `/book?lang=es` and `/book?lang=pt` are localized versions of `/book`: they name `/book` as canonical and are not in the sitemap.
+- `app/robots.ts` and `app/sitemap.ts` generate `/robots.txt` and `/sitemap.xml`. Add a new public page to the sitemap and give it a canonical in its `metadata`.
+- `lib/structuredData.ts` describes Honto, the website and each page to search engines (JSON-LD).
+- `next.config.mjs` redirects `honto-site.vercel.app` to `honto.ai`.
+- Icons in `public/` are rasterized from `favicon.svg`.
+- Check a build: `npm run build && npm start`, then `npm run check:discoverability`.
+
 ## Still to do
 
-- Replace the customer-story placeholders on the homepage (`[X]%`, `[Company]`) with a verified result.
-- The IT questionnaire link in Book a demo points to a page that doesn't exist yet.
+- Replace the customer-story placeholders on the homepage (`[X]%`, `[Company]`) with a verified result, then set `SHOW_CUSTOMER_STORY` to `true` in `lib/site.ts`. The section is hidden until then.
+- The IT questionnaire link in Book a demo points to a page that doesn't exist yet. It is hidden; set `SHOW_IT_QUESTIONNAIRE_LINK` to `true` in `lib/site.ts` once the page exists.
 - The execution trail on `/technical` uses illustrative example data; replace it with a real trace.
 - Spanish and Portuguese versions of the homepage (the booking flow is already translated).
