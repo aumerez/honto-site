@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { BookFlow } from '@/components/BookFlow';
 import { JsonLd } from '@/components/JsonLd';
 import { LANGS, t, type Lang } from '@/lib/questionnaire';
-import { LOCALIZED_BOOKING, bookAlternates, bookPath } from '@/lib/site';
 import { pageJsonLd } from '@/lib/structuredData';
 
 type Props = { searchParams: { lang?: string } };
@@ -23,25 +22,18 @@ function bookText(lang: Lang) {
   };
 }
 
-/** O1 decides the Spanish and Portuguese canonical; until then those two variants declare none. */
-function bookCanonical(lang: Lang): Metadata['alternates'] {
-  if (LOCALIZED_BOOKING === 'indexed') return { canonical: bookPath(lang), languages: bookAlternates() };
-  if (lang === 'en' || LOCALIZED_BOOKING === 'conversion') return { canonical: '/book' };
-  return undefined;
-}
-
+/** The Spanish and Portuguese questionnaires are localized versions of one page, so every language names /book as canonical. */
 export function generateMetadata({ searchParams }: Props): Metadata {
-  const lang = langOf(searchParams.lang);
-  return { ...bookText(lang), alternates: bookCanonical(lang) };
+  return { ...bookText(langOf(searchParams.lang)), alternates: { canonical: '/book' } };
 }
 
 export default function BookPage({ searchParams }: Props) {
   const lang = langOf(searchParams.lang);
-  const { title, description } = bookText(lang);
-  const path = LOCALIZED_BOOKING === 'indexed' ? bookPath(lang) : '/book';
+  const english = bookText('en');
   return (
     <>
-      {(lang === 'en' || LOCALIZED_BOOKING === 'indexed') && <JsonLd data={pageJsonLd({ path, name: title, description, lang })} />}
+      {/* Structured data describes the canonical page, so only the English version carries it. */}
+      {lang === 'en' && <JsonLd data={pageJsonLd({ path: '/book', name: english.title, description: english.description })} />}
       <BookFlow initialLang={lang} />
     </>
   );

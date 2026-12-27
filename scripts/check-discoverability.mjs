@@ -5,8 +5,6 @@ import http from 'node:http';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 const SITE = 'https://honto.ai';
-const site = readFileSync(new URL('../lib/site.ts', import.meta.url), 'utf8');
-const policy = site.match(/LOCALIZED_BOOKING = '(\w+)'/)[1];
 const failures = [];
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
@@ -18,17 +16,19 @@ const canonical = (page) => page.match(/<link rel="canonical" href="([^"]*)"/)?.
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#x27;');
 const count = (page, s) => page.split(s).length - 1;
 
-// A1. Canonicals, robots, sitemap, redirects, 404.
+// Canonicals, robots, sitemap, redirects, 404.
 const pages = { '/': SITE, '/technical': `${SITE}/technical`, '/book': `${SITE}/book` };
 const bodies = {};
 for (const [path, want] of Object.entries(pages)) {
   bodies[path] = await html(path);
   check(canonical(bodies[path]) === want, `${path} canonical is ${want}`);
 }
-const localized = { undecided: undefined, conversion: `${SITE}/book`, indexed: `${SITE}/book?lang=es` }[policy];
-const es = await html('/book?lang=es');
-check(canonical(es) === localized, `/book?lang=es canonical follows the "${policy}" policy (${localized ?? 'none'})`);
-check(/<div lang="es"/.test(es) && es.includes('<title>Agenda una demo — Honto</title>'), '/book?lang=es is served in Spanish with a Spanish title');
+// Spanish and Portuguese questionnaires are localized versions of /book: translated, canonical to /book, no structured data of their own.
+for (const [lang, title] of [['es', 'Agenda una demo — Honto'], ['pt', 'Agende uma demo — Honto']]) {
+  const page = await html(`/book?lang=${lang}`);
+  check(canonical(page) === `${SITE}/book` && !page.includes('hrefLang') && !page.includes('application/ld+json'), `/book?lang=${lang} names /book as canonical, with no hreflang or structured data`);
+  check(page.includes(`<div lang="${lang}"`) && page.includes(`<title>${title}</title>`), `/book?lang=${lang} is served in its language with a translated title`);
+}
 
 const robots = await get('/robots.txt');
 const robotsText = await robots.text();
@@ -38,7 +38,7 @@ check(count(robotsText.toLowerCase(), 'user-agent:') === 1, 'robots.txt has one 
 
 const sitemap = await (await get('/sitemap.xml')).text();
 const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]).sort();
-const wantLocs = [...Object.values(pages), ...(policy === 'indexed' ? [`${SITE}/book?lang=es`, `${SITE}/book?lang=pt`] : [])].sort();
+const wantLocs = Object.values(pages).sort();
 check(JSON.stringify(locs) === JSON.stringify(wantLocs), `sitemap lists exactly ${wantLocs.join(', ')}`);
 check(!sitemap.includes('<lastmod>'), 'sitemap carries no modification dates');
 
@@ -57,7 +57,7 @@ if (BASE.startsWith('http://')) {
   check(res.statusCode === 308 && res.headers.location === `${SITE}/technical`, 'honto-site.vercel.app redirects (308) to honto.ai');
 }
 
-// A2. All use cases are in the initial HTML, once each.
+// All use cases are in the initial HTML, once each.
 const source = readFileSync(new URL('../lib/useCases.ts', import.meta.url), 'utf8');
 const cases = [...source.matchAll(/\['([^']*)', '([^']*)', '([^']*)'\]/g)];
 const markup = bodies['/'].replace(/<script[\s\S]*?<\/script>/g, '');
@@ -67,11 +67,13 @@ const panels = markup.match(/<div[^>]*role="tabpanel"[^>]*>/g) || [];
 const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
 check(panels.length === 6 && count(markup, 'role="tab"') === 6 && panels.filter((p) => / hidden=""/.test(p)).length === 5 && css.includes('.grid-auto[hidden] { display: none; }'), 'six tabs and six panels, five of them hidden');
 
-// A3. Private areas stay private.
+check(!/Customer story|\[X\]%|\[Company\]/.test(bodies['/']), 'no customer-story placeholders in the homepage HTML');
+
+// Private areas stay private.
 check([401, 503].includes((await get('/admin')).status) && [401, 503].includes((await get('/api/admin/export')).status), '/admin and its export refuse access without a login');
 check(!/admin|api\//.test(locs.join(' ')), 'no private URL in the sitemap');
 
-// A4. Structured data and icons.
+// Structured data and icons.
 for (const [path, want] of Object.entries(pages)) {
   const blocks = [...bodies[path].matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
   const graph = blocks.length === 1 ? JSON.parse(blocks[0][1])['@graph'] : [];

@@ -4,7 +4,7 @@ const ORG_ID = `${SITE_URL}/#organization`;
 const WEBSITE_ID = `${SITE_URL}/#website`;
 
 /** JSON-LD for a public page: the Honto organization, the website and the page itself, linked by id. */
-export function pageJsonLd(page: { path: string; name: string; description: string; lang?: string }) {
+export function pageJsonLd(page: { path: string; name: string; description: string }) {
   const url = absoluteUrl(page.path);
   return {
     '@context': 'https://schema.org',
@@ -24,7 +24,7 @@ export function pageJsonLd(page: { path: string; name: string; description: stri
         url,
         name: page.name,
         description: page.description,
-        inLanguage: page.lang ?? 'en',
+        inLanguage: 'en',
         isPartOf: { '@id': WEBSITE_ID },
         ...(page.path === '/' ? { about: { '@id': ORG_ID } } : {}),
       },

@@ -10,26 +10,8 @@ export const SITE_DESCRIPTION = 'Break silos and grow your business. Honto conne
 /** Absolute canonical URL of a public path. */
 export const absoluteUrl = (path: string) => (path === '/' ? SITE_URL : `${SITE_URL}${path}`);
 
-/*
- * Owner decisions still open. Each value below keeps today's behavior until the owner rules.
- */
+/** The customer story still holds placeholders; set to true once a verified story replaces them. */
+export const SHOW_CUSTOMER_STORY = false;
 
-/** O1. How /book?lang=es and /book?lang=pt are indexed: 'indexed' (own canonical, hreflang, sitemap), 'conversion' (canonical to /book) or 'undecided' (no canonical, not in the sitemap). */
-export type LocalizedBookingPolicy = 'undecided' | 'indexed' | 'conversion';
-export const LOCALIZED_BOOKING = 'undecided' as LocalizedBookingPolicy;
-
-export const bookPath = (lang: string) => (lang === 'en' ? '/book' : `/book?lang=${lang}`);
-
-/** hreflang map for the three questionnaire languages (used only when they are indexed separately). */
-export const bookAlternates = () => ({
-  en: absoluteUrl(bookPath('en')),
-  es: absoluteUrl(bookPath('es')),
-  pt: absoluteUrl(bookPath('pt')),
-  'x-default': absoluteUrl(bookPath('en')),
-});
-
-/** O2. The homepage customer story still holds placeholders; set to false to hide the section. */
-export const SHOW_CUSTOMER_STORY = true;
-
-/** O3. The IT questionnaire link in Book a demo points to a page that does not exist; set to false to hide it. */
-export const SHOW_IT_QUESTIONNAIRE_LINK = true;
+/** The IT questionnaire link in Book a demo points to a page that does not exist yet; set to true once it does. */
+export const SHOW_IT_QUESTIONNAIRE_LINK = false;
