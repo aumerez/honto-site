@@ -1,0 +1,120 @@
+name: IndexNow
+
+# Notifies IndexNow after Vercel reports a successful production deployment, and only about
+# sitemap pages whose content differs from the previous production deployment. A revision is announced
+# once: redeploying it, a repeated deployment event or re-running a finished run sends nothing.
+# A failure here never affects the deployment: it only marks this run as failed.
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run prints what would be sent; changed sends pages that differ from the previous deployment; all sends every sitemap page'
+        type: choice
+        options: [dry-run, changed, all]
+        default: dry-run
+
+permissions:
+  contents: read
+  deployments: read
+  actions: read
+
+jobs:
+  notify:
+    name: Notify
+    # Previews and failed or pending deployments stop here.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    # Events for the same production revision run one after the other, so the later one sees the earlier result.
+    concurrency:
+      group: indexnow-${{ github.event.deployment.environment || 'manual' }}-${{ github.event.deployment.sha || github.sha }}
+      cancel-in-progress: false
+    env:
+      MODE: ${{ github.event.inputs.mode || 'changed' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Find the deployed and the previous production revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED: ${{ github.event.deployment.sha }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+        run: |
+          # Production deployments that succeeded, newest first: id, revision and creation time on each line.
+          listing="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Production&per_page=20" --jq '.[] | "\(.id) \(.sha) \(.created_at)"')"
+          succeeded=""
+          while read -r id sha created; do
+            [ -n "$id" ] || continue
+            ok="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'map(select(.state == "success")) | length' < /dev/null)"
+            if [ "$ok" != "0" ]; then succeeded="$succeeded$id $sha $created"$'\n'; fi
+          done <<< "$listing"
+          # A manual run has no deployment event: it works on the latest production deployment.
+          deployed="${DEPLOYED:-$(printf '%s' "$succeeded" | awk 'NR == 1 { print $2 }')}"
+          # The previous revision is the next older success with another revision, counted from this
+          # deployment, or from the newest deployment of this revision when the event's own is not listed.
+          older() { printf '%s' "$succeeded" | awk -v d="$deployed" "$1"' { found = 1; next } found && $2 != d { print $2, $3; exit }'; }
+          at="$(printf '%s' "$succeeded" | awk -v id="$DEPLOYMENT_ID" -v d="$deployed" '$1 == id { print "id"; exit } $2 == d { seen = 1 } END { if (seen) print "revision" }' | head -n 1)"
+          case "$at" in
+            id) before="$(DEPLOYMENT_ID="$DEPLOYMENT_ID" older '!found && $1 == ENVIRON["DEPLOYMENT_ID"]')" ;;
+            revision) before="$(older '!found && $2 == d')" ;;
+            *) before=""; unlisted=1 ;;
+          esac
+          previous="${before%% *}"; since="${before#* }"
+          stop() { echo "$1 Nothing sent." | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=1" >> "$GITHUB_ENV"; exit 0; }
+          [ -n "$deployed" ] || stop "No successful production deployment found."
+          [ -z "${unlisted:-}" ] || stop "Deployment of $deployed is not among the recent successful production deployments."
+          git merge-base --is-ancestor "$deployed" origin/main || stop "Deployed revision $deployed is not on main."
+          # A deployment that an earlier run already dealt with is not announced again. The record is this
+          # workflow's own history: a successful run for the same revision since the previous revision was
+          # deployed, or a successful earlier attempt of this run. Returning to an older revision is a new change.
+          if [ "$MODE" = "changed" ]; then
+            handled="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/indexnow.yml/runs?event=deployment_status&status=success&head_sha=$deployed&per_page=100" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .created_at > \"$since\")] | length")"
+            attempt=1
+            while [ "$attempt" -lt "$GITHUB_RUN_ATTEMPT" ]; do
+              conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt" --jq .conclusion)"
+              if [ "$conclusion" = "success" ]; then handled=1; fi
+              attempt=$((attempt + 1))
+            done
+            [ "$handled" = "0" ] || stop "This deployment of $deployed was already handled by an earlier run."
+          fi
+          [ -n "$previous" ] || [ "$MODE" = "all" ] || stop "No earlier successful production deployment to compare with."
+          echo "deployed=$deployed" >> "$GITHUB_ENV"; echo "previous=$previous" >> "$GITHUB_ENV"
+          cp scripts/indexnow.mjs "$RUNNER_TEMP/indexnow.mjs"
+          printf 'Mode `%s`. Deployed `%s`, previous production `%s`.\n\n' "$MODE" "$deployed" "${previous:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fingerprint the pages of both revisions
+        if: env.skip != '1'
+        run: |
+          pages() { # <revision> <port> <output file> [fingerprint option]
+            git checkout --quiet --force "$1"
+            npm ci --no-audit --no-fund
+            npm run build
+            node node_modules/next/dist/bin/next start -p "$2" > "$RUNNER_TEMP/server-$2.log" 2>&1 & server=$!
+            for i in $(seq 1 30); do curl -s -o /dev/null "http://localhost:$2/" && break; sleep 1; done
+            node "$RUNNER_TEMP/indexnow.mjs" fingerprint "http://localhost:$2" "$3" $4
+            kill "$server"; wait "$server" 2>/dev/null || true
+          }
+          pages "$deployed" 3901 "$RUNNER_TEMP/new.json"
+          if [ "$MODE" = "all" ]; then echo '{}' > "$RUNNER_TEMP/old.json"; else pages "$previous" 3902 "$RUNNER_TEMP/old.json" --sitemap-optional; fi
+
+      - name: Notify IndexNow
+        if: env.skip != '1'
+        run: |
+          urls="$(node "$RUNNER_TEMP/indexnow.mjs" changed "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/new.json")"
+          flag=""; if [ "$MODE" = "dry-run" ]; then flag="--dry-run"; fi
+          set +e
+          node "$RUNNER_TEMP/indexnow.mjs" submit $flag "$urls" > "$RUNNER_TEMP/result.txt" 2>&1; status=$?
+          set -e
+          cat "$RUNNER_TEMP/result.txt"
+          { echo '```'; cat "$RUNNER_TEMP/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status

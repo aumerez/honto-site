@@ -79,6 +79,7 @@ The page fills them in automatically (`a1`, `a2`). To store the exact meeting ti
 - `next.config.mjs` redirects `honto-site.vercel.app` to `honto.ai`.
 - Icons in `public/` are rasterized from `favicon.svg`.
 - Check a build: `npm run build && npm start`, then `npm run check:discoverability`.
+- Search engines: IndexNow notices after each production deployment, and Google and Bing reporting. See `docs/search.md`.
 
 ## Still to do
 
