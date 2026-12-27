@@ -1,7 +1,8 @@
 name: IndexNow
 
 # Notifies IndexNow after Vercel reports a successful production deployment, and only about
-# sitemap pages whose content differs from the previous production deployment.
+# sitemap pages whose content differs from the previous production deployment. A revision is announced
+# once: redeploying it, a repeated deployment event or re-running a finished run sends nothing.
 # A failure here never affects the deployment: it only marks this run as failed.
 
 on:
@@ -17,6 +18,7 @@ on:
 permissions:
   contents: read
   deployments: read
+  actions: read
 
 jobs:
   notify:
@@ -26,6 +28,10 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
     runs-on: ubuntu-latest
+    # Events for the same production revision run one after the other, so the later one sees the earlier result.
+    concurrency:
+      group: indexnow-${{ github.event.deployment.environment || 'manual' }}-${{ github.event.deployment.sha || github.sha }}
+      cancel-in-progress: false
     env:
       MODE: ${{ github.event.inputs.mode || 'changed' }}
     steps:
@@ -61,6 +67,18 @@ jobs:
           stop() { echo "$1 Nothing sent." | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=1" >> "$GITHUB_ENV"; exit 0; }
           [ -n "$deployed" ] || stop "No successful production deployment found."
           git merge-base --is-ancestor "$deployed" origin/main || stop "Deployed revision $deployed is not on main."
+          # A revision that an earlier run already dealt with is not announced again. The record is this
+          # workflow's own history: a successful run for the same revision, or a successful earlier attempt of this run.
+          if [ "$MODE" = "changed" ]; then
+            handled="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/indexnow.yml/runs?event=deployment_status&status=success&head_sha=$deployed&per_page=100" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)] | length")"
+            attempt=1
+            while [ "$attempt" -lt "$GITHUB_RUN_ATTEMPT" ]; do
+              conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt" --jq .conclusion)"
+              if [ "$conclusion" = "success" ]; then handled=1; fi
+              attempt=$((attempt + 1))
+            done
+            [ "$handled" = "0" ] || stop "Revision $deployed was already handled by an earlier run."
+          fi
           [ -n "$previous" ] || [ "$MODE" = "all" ] || stop "No earlier successful production deployment to compare with."
           echo "deployed=$deployed" >> "$GITHUB_ENV"; echo "previous=$previous" >> "$GITHUB_ENV"
           cp scripts/indexnow.mjs "$RUNNER_TEMP/indexnow.mjs"

@@ -8,10 +8,11 @@ IndexNow tells Bing and the other participating search engines that a page chang
 
 - **Key:** `public/a83241dd419091d265e05c2d6f3c7f33.txt`. It is public by design: search engines read it at `https://honto.ai/a83241dd419091d265e05c2d6f3c7f33.txt` to confirm that a notice comes from this site. Replacing it means a new file and the same value in `scripts/indexnow.mjs`.
 - **When:** `.github/workflows/indexnow.yml` runs when Vercel reports a successful **Production** deployment of a revision on `main`. Previews, failed deployments and revisions not on `main` send nothing.
-- **What:** the workflow builds the deployed revision and the previous production revision, reads each one's sitemap, and compares every page's title, description, canonical, structured data and visible text. It sends the pages that were added, changed or removed. A deployment that changes none of them sends nothing. If no earlier successful production deployment can be found, nothing is sent either.
+- **What:** the workflow builds the deployed revision and the previous production revision, reads each one's sitemap, and compares every page's title, description, canonical, robots tag, social-card tags, structured data, visible text, link targets and image descriptions. It sends the pages that were added, changed or removed. A deployment that changes none of them sends nothing. If no earlier successful production deployment can be found, nothing is sent either.
 - **Never sent:** anything outside the sitemap, so no preview, `/admin`, `/api/` or `/book?lang=…` address.
-- **Failures:** a refused or failed notice marks the workflow run as failed and is shown in its summary. It does not touch the deployment. Nothing is retried; send it again by hand if needed. Redeploying the same revision in Vercel repeats that revision's notice.
-- **By hand:** Actions → IndexNow → Run workflow. `dry-run` prints what would be sent, `changed` sends the difference between the latest production deployment and the one before, `all` sends every sitemap page of the latest production deployment.
+- **Failures:** a refused or failed notice marks the workflow run as failed and is shown in its summary. It does not touch the deployment. Nothing is retried; re-run the failed run to send it again.
+- **Once per revision:** a revision that a run of this workflow already finished successfully is not announced again. Redeploying it in Vercel, a repeated deployment event and re-running a successful run all send nothing. A failed run can be re-run, and the next revision is compared and announced as usual.
+- **By hand:** Actions → IndexNow → Run workflow. `dry-run` prints what would be sent, `changed` sends the difference between the latest production deployment and the one before, unless that revision was already announced, `all` sends every sitemap page of the latest production deployment.
 
 ## Google Search Console and Bing Webmaster Tools
 

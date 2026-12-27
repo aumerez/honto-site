@@ -14,16 +14,22 @@ const KEY_URL = `${SITE}/${KEY}.txt`;
 const ENDPOINT = process.env.INDEXNOW_ENDPOINT || 'https://api.indexnow.org/indexnow';
 const KEY_CHECK_URL = process.env.INDEXNOW_KEY_CHECK_URL || KEY_URL;
 
-/** What a visitor or a search engine reads on a page: head metadata, structured data and visible text. Build hashes and scripts are left out. */
+/** What a visitor or a search engine reads on a page: head metadata, social-card tags, structured data, visible text, link targets and image descriptions. Build hashes and scripts are left out. */
 function content(html) {
   const pick = (re) => (html.match(re)?.[1] ?? '').trim();
   const body = html.slice(html.indexOf('<body'));
+  // Attributes of every <name ...> tag in the given markup, in document order.
+  const tags = (name, markup) => [...markup.matchAll(new RegExp(`<${name}\\s[^>]*>`, 'g'))].map((tag) => Object.fromEntries([...tag[0].matchAll(/([\w:-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
+  const social = tags('meta', html).filter((m) => /^(og|article):/.test(m.property ?? '') || /^twitter:/.test(m.name ?? ''));
   return [
     pick(/<title>([^<]*)<\/title>/),
     pick(/<meta name="description" content="([^"]*)"/),
     pick(/<link rel="canonical" href="([^"]*)"/),
     pick(/<meta name="robots" content="([^"]*)"/),
     [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n'),
+    social.map((m) => `${m.property ?? m.name}=${m.content ?? ''}`).join('\n'),
+    tags('a', body).map((a) => a.href ?? '').join('\n'),
+    tags('img', body).map((img) => img.alt ?? '').join('\n'),
     body.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
   ].join('\n');
 }
