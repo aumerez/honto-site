@@ -86,16 +86,18 @@ for (const [path, want] of Object.entries(pages)) {
     by('WebPage')?.isPartOf?.['@id'] === `${SITE}/#website`;
   check(ok, `${path} has one linked Organization / WebSite / WebPage graph`);
 }
-for (const [path, type] of [
-  ['/favicon.ico', 'image/x-icon'],
+// Hosts name the ICO format either way: image/x-icon (Next.js locally) or image/vnd.microsoft.icon (Vercel, the registered type).
+for (const [path, ...types] of [
+  ['/favicon.ico', 'image/x-icon', 'image/vnd.microsoft.icon'],
   ['/favicon.svg', 'image/svg+xml'],
   ['/favicon-96x96.png', 'image/png'],
   ['/apple-touch-icon.png', 'image/png'],
   ['/logo-512.png', 'image/png'],
 ]) {
   const r = await get(path);
+  const served = (r.headers.get('content-type') || '').split(';')[0].trim();
   const linked = path === '/logo-512.png' || bodies['/'].includes(`href="${path}"`);
-  check(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type) && linked, `${path} is served as ${type} and referenced`);
+  check(r.status === 200 && types.includes(served) && linked, `${path} is served as ${types.join(' or ')} and referenced`);
 }
 
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nAll checks passed');
