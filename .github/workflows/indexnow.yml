@@ -48,36 +48,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYED: ${{ github.event.deployment.sha }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
         run: |
-          # Production deployments that succeeded, newest first, one revision per line.
-          ids="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Production&per_page=20" --jq '.[].id')"
+          # Production deployments that succeeded, newest first: id, revision and creation time on each line.
+          listing="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Production&per_page=20" --jq '.[] | "\(.id) \(.sha) \(.created_at)"')"
           succeeded=""
-          for id in $ids; do
-            ok="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'map(select(.state == "success")) | length')"
-            if [ "$ok" != "0" ]; then
-              sha="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)"
-              succeeded="$succeeded$sha"$'\n'
-            fi
-          done
+          while read -r id sha created; do
+            [ -n "$id" ] || continue
+            ok="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'map(select(.state == "success")) | length' < /dev/null)"
+            if [ "$ok" != "0" ]; then succeeded="$succeeded$id $sha $created"$'\n'; fi
+          done <<< "$listing"
           # A manual run has no deployment event: it works on the latest production deployment.
-          deployed="${DEPLOYED:-$(printf '%s' "$succeeded" | head -n 1)}"
-          # The previous revision is the next older success after the deployed one, never a newer one.
-          previous="$(printf '%s' "$succeeded" | awk -v d="$deployed" 'found && $0 != d { print; exit } $0 == d { found = 1 }')"
-          if ! printf '%s' "$succeeded" | grep -qx "$deployed"; then previous="$(printf '%s' "$succeeded" | head -n 1)"; fi
+          deployed="${DEPLOYED:-$(printf '%s' "$succeeded" | awk 'NR == 1 { print $2 }')}"
+          # The previous revision is the next older success with another revision, counted from this
+          # deployment, or from the newest deployment of this revision when the event's own is not listed.
+          older() { printf '%s' "$succeeded" | awk -v d="$deployed" "$1"' { found = 1; next } found && $2 != d { print $2, $3; exit }'; }
+          at="$(printf '%s' "$succeeded" | awk -v id="$DEPLOYMENT_ID" -v d="$deployed" '$1 == id { print "id"; exit } $2 == d { seen = 1 } END { if (seen) print "revision" }' | head -n 1)"
+          case "$at" in
+            id) before="$(DEPLOYMENT_ID="$DEPLOYMENT_ID" older '!found && $1 == ENVIRON["DEPLOYMENT_ID"]')" ;;
+            revision) before="$(older '!found && $2 == d')" ;;
+            *) before=""; unlisted=1 ;;
+          esac
+          previous="${before%% *}"; since="${before#* }"
           stop() { echo "$1 Nothing sent." | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=1" >> "$GITHUB_ENV"; exit 0; }
           [ -n "$deployed" ] || stop "No successful production deployment found."
+          [ -z "${unlisted:-}" ] || stop "Deployment of $deployed is not among the recent successful production deployments."
           git merge-base --is-ancestor "$deployed" origin/main || stop "Deployed revision $deployed is not on main."
-          # A revision that an earlier run already dealt with is not announced again. The record is this
-          # workflow's own history: a successful run for the same revision, or a successful earlier attempt of this run.
+          # A deployment that an earlier run already dealt with is not announced again. The record is this
+          # workflow's own history: a successful run for the same revision since the previous revision was
+          # deployed, or a successful earlier attempt of this run. Returning to an older revision is a new change.
           if [ "$MODE" = "changed" ]; then
-            handled="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/indexnow.yml/runs?event=deployment_status&status=success&head_sha=$deployed&per_page=100" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)] | length")"
+            handled="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/indexnow.yml/runs?event=deployment_status&status=success&head_sha=$deployed&per_page=100" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .created_at > \"$since\")] | length")"
             attempt=1
             while [ "$attempt" -lt "$GITHUB_RUN_ATTEMPT" ]; do
               conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt" --jq .conclusion)"
               if [ "$conclusion" = "success" ]; then handled=1; fi
               attempt=$((attempt + 1))
             done
-            [ "$handled" = "0" ] || stop "Revision $deployed was already handled by an earlier run."
+            [ "$handled" = "0" ] || stop "This deployment of $deployed was already handled by an earlier run."
           fi
           [ -n "$previous" ] || [ "$MODE" = "all" ] || stop "No earlier successful production deployment to compare with."
           echo "deployed=$deployed" >> "$GITHUB_ENV"; echo "previous=$previous" >> "$GITHUB_ENV"
