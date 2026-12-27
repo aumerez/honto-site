@@ -1,0 +1,94 @@
+name: IndexNow
+
+# Notifies IndexNow after Vercel reports a successful production deployment, and only about
+# sitemap pages whose content differs from the previous production deployment.
+# A failure here never affects the deployment: it only marks this run as failed.
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run prints what would be sent; changed sends pages that differ from the previous deployment; all sends every sitemap page'
+        type: choice
+        options: [dry-run, changed, all]
+        default: dry-run
+
+permissions:
+  contents: read
+  deployments: read
+
+jobs:
+  notify:
+    name: Notify
+    # Previews and failed or pending deployments stop here.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    env:
+      MODE: ${{ github.event.inputs.mode || 'changed' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Find the deployed and the previous production revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED: ${{ github.event.deployment.sha }}
+        run: |
+          # Production deployments that succeeded, newest first, one revision per line.
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Production&per_page=20" --jq '.[].id')"
+          succeeded=""
+          for id in $ids; do
+            ok="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq 'map(select(.state == "success")) | length')"
+            if [ "$ok" != "0" ]; then
+              sha="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)"
+              succeeded="$succeeded$sha"$'\n'
+            fi
+          done
+          # A manual run has no deployment event: it works on the latest production deployment.
+          deployed="${DEPLOYED:-$(printf '%s' "$succeeded" | head -n 1)}"
+          # The previous revision is the next older success after the deployed one, never a newer one.
+          previous="$(printf '%s' "$succeeded" | awk -v d="$deployed" 'found && $0 != d { print; exit } $0 == d { found = 1 }')"
+          if ! printf '%s' "$succeeded" | grep -qx "$deployed"; then previous="$(printf '%s' "$succeeded" | head -n 1)"; fi
+          stop() { echo "$1 Nothing sent." | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=1" >> "$GITHUB_ENV"; exit 0; }
+          [ -n "$deployed" ] || stop "No successful production deployment found."
+          git merge-base --is-ancestor "$deployed" origin/main || stop "Deployed revision $deployed is not on main."
+          [ -n "$previous" ] || [ "$MODE" = "all" ] || stop "No earlier successful production deployment to compare with."
+          echo "deployed=$deployed" >> "$GITHUB_ENV"; echo "previous=$previous" >> "$GITHUB_ENV"
+          cp scripts/indexnow.mjs "$RUNNER_TEMP/indexnow.mjs"
+          printf 'Mode `%s`. Deployed `%s`, previous production `%s`.\n\n' "$MODE" "$deployed" "${previous:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fingerprint the pages of both revisions
+        if: env.skip != '1'
+        run: |
+          pages() { # <revision> <port> <output file> [fingerprint option]
+            git checkout --quiet --force "$1"
+            npm ci --no-audit --no-fund
+            npm run build
+            node node_modules/next/dist/bin/next start -p "$2" > "$RUNNER_TEMP/server-$2.log" 2>&1 & server=$!
+            for i in $(seq 1 30); do curl -s -o /dev/null "http://localhost:$2/" && break; sleep 1; done
+            node "$RUNNER_TEMP/indexnow.mjs" fingerprint "http://localhost:$2" "$3" $4
+            kill "$server"; wait "$server" 2>/dev/null || true
+          }
+          pages "$deployed" 3901 "$RUNNER_TEMP/new.json"
+          if [ "$MODE" = "all" ]; then echo '{}' > "$RUNNER_TEMP/old.json"; else pages "$previous" 3902 "$RUNNER_TEMP/old.json" --sitemap-optional; fi
+
+      - name: Notify IndexNow
+        if: env.skip != '1'
+        run: |
+          urls="$(node "$RUNNER_TEMP/indexnow.mjs" changed "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/new.json")"
+          flag=""; if [ "$MODE" = "dry-run" ]; then flag="--dry-run"; fi
+          set +e
+          node "$RUNNER_TEMP/indexnow.mjs" submit $flag "$urls" > "$RUNNER_TEMP/result.txt" 2>&1; status=$?
+          set -e
+          cat "$RUNNER_TEMP/result.txt"
+          { echo '```'; cat "$RUNNER_TEMP/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status

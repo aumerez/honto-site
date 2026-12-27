@@ -100,5 +100,10 @@ for (const [path, ...types] of [
   check(r.status === 200 && types.includes(served) && linked, `${path} is served as ${types.join(' or ')} and referenced`);
 }
 
+// The IndexNow key file must be public, or search engines refuse the notices.
+const key = readFileSync(new URL('./indexnow.mjs', import.meta.url), 'utf8').match(/const KEY = '([0-9a-f]{32})'/)[1];
+const keyFile = await get(`/${key}.txt`);
+check(keyFile.status === 200 && (await keyFile.text()).trim() === key && !sitemap.includes(key), 'the IndexNow key file is served and is not in the sitemap');
+
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nAll checks passed');
 process.exit(failures.length ? 1 : 0);
